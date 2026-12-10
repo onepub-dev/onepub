@@ -8,6 +8,45 @@ import 'package:revault_api/revault_api.dart';
 const betaFixtureClientId = 'onepub-beta-fixture-operator';
 const betaFixtureSecretPath = '/beta/provisioning/fixture_client_secret';
 
+/// Safe setup stage and HTTP status only; no server body or credential data.
+class BetaFixtureCredentialFailure implements Exception {
+  const BetaFixtureCredentialFailure(this.stage, {this.status});
+
+  final String stage;
+  final int? status;
+
+  String get action {
+    final code = status == null ? '' : ' (HTTP $status)';
+    return switch (stage) {
+      'lockbox' => 'Could not read $betaFixtureSecretPath from the beta '
+          'Lockbox using the platform secure store. Check the saved reVault '
+          'credentials and that this entry is present as a secret variable.',
+      'authentication' => 'Beta fixture OAuth authentication failed$code. '
+          'On the beta host run `sudo /opt/onepub/op-enable-test-endpoint` '
+          'and choose 1 to enable the test window. Rerun the pen test. '
+          'If it still returns HTTP 401, run '
+          '`cd /home/bsutton/git/onepub/onepub-deploy && '
+          './bin/op-update-provisioning-oauth.dart gcp-beta` '
+          'on this workstation, then rerun the pen test.',
+      'organisation' => 'Beta disposable organisation creation failed$code. '
+          'On the beta host run `sudo /opt/onepub/op-enable-test-endpoint` '
+          'and choose 1, then rerun the pen test. If it still fails, check '
+          'the fixture client permissions in the beta server log.',
+      _ => 'Beta fixture credential setup failed. Check the beta Lockbox '
+          'and fixture client configuration.',
+    };
+  }
+
+  @override
+  String toString() => action;
+}
+
+class _BetaFixtureHttpFailure implements Exception {
+  const _BetaFixtureHttpFailure(this.status);
+
+  final int status;
+}
+
 /// Reads the operator secret from an already open reVault session and creates
 /// credentials for one disposable assessment organisation.
 Future<Map<String, dynamic>> issueBetaAssessmentCredentials(
@@ -17,8 +56,10 @@ Future<Map<String, dynamic>> issueBetaAssessmentCredentials(
         exchange}) async {
   try {
     return await _issue(origin, name, readSecret, exchange);
+  } on BetaFixtureCredentialFailure {
+    rethrow;
   } on Object {
-    throw StateError('Beta assessment credentials unavailable.');
+    throw const BetaFixtureCredentialFailure('configuration');
   }
 }
 
@@ -33,40 +74,64 @@ Future<Map<String, dynamic>> _issue(
     throw StateError(
         'A beta target and disposable assessment name are required.');
   }
-  final secret = await (readSecret?.call() ?? _operatorSecret());
+  final String secret;
+  try {
+    secret = await (readSecret?.call() ?? _operatorSecret());
+  } on Object {
+    throw const BetaFixtureCredentialFailure('lockbox');
+  }
   if (secret.isEmpty || secret.contains(RegExp(r'[\r\n]'))) {
-    throw StateError('Invalid beta fixture credential.');
+    throw const BetaFixtureCredentialFailure('lockbox');
   }
   final request = exchange ?? (path, fields) => _post(origin, path, fields);
-  final root = await request('/api/provisioning/oauth/token', {
-    'grant_type': 'client_credentials',
-    'scope': 'test:fixtures',
-    'client_id': betaFixtureClientId,
-    'client_secret': secret,
-  });
+  final Map<String, dynamic> root;
+  try {
+    root = await request('/api/provisioning/oauth/token', {
+      'grant_type': 'client_credentials',
+      'scope': 'test:fixtures',
+      'client_id': betaFixtureClientId,
+      'client_secret': secret,
+    });
+  } on _BetaFixtureHttpFailure catch (failure) {
+    throw BetaFixtureCredentialFailure('authentication',
+        status: failure.status);
+  } on Object {
+    throw const BetaFixtureCredentialFailure('authentication');
+  }
   final access = root['access_token'];
   if (access is! String || access.isEmpty || root['scope'] != 'test:fixtures') {
-    throw StateError('Beta fixture authentication failed.');
+    throw const BetaFixtureCredentialFailure('authentication');
   }
-  final created = await request('/api/scim/v2/TestOrganisations', {
-    'access_token': access,
-    'name': name,
-  });
+  final Map<String, dynamic> created;
+  try {
+    created = await request('/api/scim/v2/TestOrganisations', {
+      'access_token': access,
+      'name': name,
+    });
+  } on _BetaFixtureHttpFailure catch (failure) {
+    throw BetaFixtureCredentialFailure('organisation', status: failure.status);
+  } on Object {
+    throw const BetaFixtureCredentialFailure('organisation');
+  }
   final token = created['onepubToken'];
   final refresh = created['testFixtureRefreshToken'];
+  final organisationId = created['obfuscatedId'];
   if (created['organisationName'] != name ||
+      organisationId is! String ||
+      !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(organisationId) ||
       token is! String ||
       token.isEmpty ||
       refresh is! String ||
       refresh.isEmpty ||
       created['testFixtureScopes'] != 'test:fixtures') {
-    throw StateError('Beta fixture organisation response is incomplete.');
+    throw const BetaFixtureCredentialFailure('organisation');
   }
   return {
     'onepubUrl': origin,
     'clientId': betaFixtureClientId,
     'clientSecret': secret,
     'onepubToken': token,
+    'obfuscatedId': organisationId,
     'refreshToken': refresh,
     'scopes': 'test:fixtures',
   };
@@ -141,8 +206,7 @@ Future<Map<String, dynamic>> _post(
     }
     final response = await request.close().timeout(const Duration(seconds: 45));
     if (response.statusCode != 200) {
-      throw StateError(
-          'Beta fixture request failed (HTTP ${response.statusCode}).');
+      throw _BetaFixtureHttpFailure(response.statusCode);
     }
     final bytes = <int>[];
     await for (final chunk in response.timeout(const Duration(seconds: 45))) {
@@ -158,8 +222,11 @@ Future<Map<String, dynamic>> _post(
 }
 
 Future<void> storeAssessmentToken(
-        String directory, String origin, String token) =>
+        String directory, String origin, String obfuscatedId, String token) =>
     OnePubTokenStore.withPathTo(
         directory,
-        () => OnePubTokenStore()
-            .addToken(onepubApiUrl: origin, onepubToken: token));
+        () => OnePubTokenStore().addToken(
+            onepubApiUrl: Uri.parse(origin)
+                .replace(path: '/api/$obfuscatedId')
+                .toString(),
+            onepubToken: token));

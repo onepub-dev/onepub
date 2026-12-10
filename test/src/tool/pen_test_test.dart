@@ -4,8 +4,44 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import '../../../tool/pen_test.dart';
+import '../../../tool/pen_test_target.dart';
 
 void main() {
+  test('preflight reports status failures without exposing response bodies',
+      () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    selectPenTestTarget('http://127.0.0.1:${server.port}');
+    addTearDown(() async {
+      selectPenTestTarget('https://beta.onepub.dev');
+      await server.close(force: true);
+    });
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      if (requests == 1) {
+        request.response.statusCode = 503;
+      }
+      request.response.write('synthetic-private-canary');
+      await request.response.close();
+    });
+    await expectLater(
+      targetVersion(),
+      throwsA(isA<PenTestPreflightException>().having(
+          (failure) => failure.detail,
+          'detail',
+          allOf(contains('HTTP 503'),
+              isNot(contains('synthetic-private-canary'))))),
+    );
+    await expectLater(
+      targetVersion(),
+      throwsA(isA<PenTestPreflightException>().having(
+          (failure) => failure.detail,
+          'detail',
+          contains('HTTP 200 without a valid version'))),
+    );
+    expect(requests, 2);
+  });
+
   test('a stalled child is terminated and recorded as incomplete', () async {
     final directory = Directory.systemTemp.createTempSync('beta-timeout-test-');
     addTearDown(() => directory.deleteSync(recursive: true));

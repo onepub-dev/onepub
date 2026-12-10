@@ -17,118 +17,179 @@ import 'pen_test_target.dart';
 /// One entry point for repeatable beta assessments. Never schedules a run.
 Future<void> main(List<String> arguments) async {
   final parser = ArgParser()
-    ..addOption('target',
-        defaultsTo: 'https://beta.onepub.dev',
-        help: 'OnePub test server origin, including optional port.')
+    ..addOption(
+      'target',
+      defaultsTo: 'https://beta.onepub.dev',
+      help: 'OnePub test server origin, including optional port.',
+    )
     ..addFlag('help', abbr: 'h', negatable: false)
-    ..addOption('output', help: 'New directory for private run evidence.')
+    ..addOption('output', help: 'Override the new private evidence directory.')
     ..addOption('version', help: 'Require this exact deployed version.')
-    ..addFlag('packages',
-        defaultsTo: true,
-        help: 'Include disposable archive tests; requires activation.')
-    ..addFlag('stress',
-        defaultsTo: true,
-        help: 'End with 1,000 homepage requests at concurrency 10.');
+    ..addFlag(
+      'packages',
+      defaultsTo: true,
+      help: 'Include disposable archive tests; requires activation.',
+    )
+    ..addFlag(
+      'stress',
+      defaultsTo: true,
+      help: 'End with 1,000 homepage requests at concurrency 10.',
+    );
   final options = parser.parse(arguments);
   if (options['help'] as bool) {
-    print('Usage: ./tool/pen_test.dart --output=NEW_DIRECTORY '
-        '[--target=URL] [--version=X.Y.Z] '
-        '[--no-packages] [--no-stress]\n${parser.usage}\n'
-        'Default target: https://beta.onepub.dev. Redirects stay disabled.\n'
-        'Exit: 0 selected checks passed; 2 review needed; '
-        '3 blocked or incomplete. See report.json for coverage limits.');
+    print(
+      'Usage: ./tool/pen_test.dart --version=X.Y.Z '
+      '[--target=URL] [--output=NEW_DIRECTORY] '
+      '[--no-packages] [--no-stress]\n${parser.usage}\n'
+      'Default target: https://beta.onepub.dev. Redirects stay disabled.\n'
+      'Exit: 0 selected checks passed; 2 review needed; '
+      '3 blocked or incomplete. See report.json for coverage limits.',
+    );
     return;
   }
   selectPenTestTarget(options['target'] as String);
+  final expected = options['version'] as String?;
+  if (expected == null || expected.isEmpty) {
+    throw ArgumentError(
+      '--version must specify the expected deployed version.',
+    );
+  }
+  Version.parse(expected);
+  final runId = DateTime.now().toUtc().microsecondsSinceEpoch.toRadixString(36);
   final output = options['output'] as String?;
-  if (output == null || output.isEmpty) {
+  if (output != null && output.isEmpty) {
     throw ArgumentError('--output must name a new evidence directory.');
   }
-  final expected = options['version'] as String?;
-  if (expected != null) {
-    Version.parse(expected);
-  }
-  final directory = Directory(p.absolute(output));
+  final directory = Directory(
+    p.absolute(
+      output ?? p.join(Directory.systemTemp.path, 'onepub-pentest-$runId'),
+    ),
+  );
   if (FileSystemEntity.typeSync(directory.path, followLinks: false) !=
       FileSystemEntityType.notFound) {
     throw ArgumentError('Evidence directory already exists; use a new one.');
   }
   directory.createSync(recursive: true);
   dcli.chmod(directory.path, permission: '700');
+  print('Evidence directory: ${directory.path}');
   final root = p.dirname(p.dirname(Platform.script.toFilePath()));
-  final runId = DateTime.now().toUtc().microsecondsSinceEpoch.toRadixString(36);
   final runner = PenTestRunner(root, directory, runId)..save();
   FixtureOAuthBroker? fixtureBroker;
   Directory? privateTokens;
   try {
     final version = await targetVersion();
     runner.version = version;
-    if (expected != null && version != expected) {
-      throw StateError('Deployed version does not match --version.');
+    if (version != expected) {
+      throw PenTestPreflightException(
+        'Expected version $expected but target reports $version. '
+        'Deploy the expected build or rerun with the deployed version.',
+      );
     }
     print('Pen test $runId: ${penTestTarget.url}, version $version');
     if (penTestTarget.url == 'https://beta.onepub.dev' &&
         !Platform.environment.containsKey(FixtureOAuth.authorizationKey) &&
         !Platform.environment.containsKey(FixtureOAuth.brokerKey)) {
       final name = 'onepub_staging_test_${runId}_assessment';
-      final authorization =
-          await issueBetaAssessmentCredentials(penTestTarget.url, name);
-      privateTokens =
-          await Directory.systemTemp.createTemp('onepub-assessment-');
+      final Map<String, dynamic> authorization;
+      try {
+        authorization = await issueBetaAssessmentCredentials(
+          penTestTarget.url,
+          name,
+        );
+      } on BetaFixtureCredentialFailure catch (failure) {
+        throw PenTestPreflightException(failure.action);
+      }
+      privateTokens = await Directory.systemTemp.createTemp(
+        'onepub-assessment-',
+      );
       dcli.chmod(privateTokens.path, permission: '700');
-      await storeAssessmentToken(privateTokens.path, penTestTarget.url,
-          authorization['onepubToken'] as String);
-      runner.childEnvironment['_PUB_TEST_CONFIG_DIR'] = privateTokens.path;
+      await storeAssessmentToken(
+        privateTokens.path,
+        penTestTarget.url,
+        authorization['obfuscatedId'] as String,
+        authorization['onepubToken'] as String,
+      );
+      fixtureBroker = await FixtureOAuth.startHarness(
+        penTestTarget.url,
+        authorization: authorization,
+      );
+      runner.childEnvironment = fixtureBroker.workerEnvironment(
+        Platform.environment,
+      )..['_PUB_TEST_CONFIG_DIR'] = privateTokens.path;
+    } else if (Platform.environment.containsKey(
+      FixtureOAuth.authorizationKey,
+    )) {
+      fixtureBroker = await FixtureOAuth.startHarness(penTestTarget.url);
+      runner.childEnvironment = fixtureBroker.workerEnvironment(
+        Platform.environment,
+      );
     }
-    await runner.run(
-        'security', 'beta_pentest.dart', ['--security', '--authenticated']);
+    if (penTestTarget.url == 'https://beta.onepub.dev') {
+      if (!await runner.run('activation', 'beta_ready_watch.dart', [
+        '--version=$version',
+        '--minutes=1',
+        '--interval-seconds=15',
+      ])) {
+        throw const PenTestPreflightException(
+          'Test endpoint activation failed. On the beta host run '
+          '`sudo /opt/onepub/op-enable-test-endpoint` and choose 1 to enable '
+          'the test window, then rerun the pen test. If the command says '
+          'TEST_ENDPOINTS_ENABLED is false, the beta operator must enable it '
+          'in the installed beta configuration first. Check activation.log '
+          'for the HTTP status.',
+        );
+      }
+    }
+    await runner.run('security', 'beta_pentest.dart', [
+      '--security',
+      '--authenticated',
+    ]);
     await runner.run('surface', 'beta_surface_paths.dart', []);
     await runner.run('search', 'beta_search_inputs.dart', []);
     await runner.run('lookup', 'beta_injection_inputs.dart', []);
     if (options['packages'] as bool) {
-      if (Platform.environment.containsKey(FixtureOAuth.authorizationKey)) {
-        fixtureBroker = await FixtureOAuth.startHarness(penTestTarget.url);
-        runner.childEnvironment =
-            fixtureBroker.workerEnvironment(Platform.environment);
-        await runner.packages();
-      } else if (Platform.environment.containsKey(FixtureOAuth.brokerKey)) {
-        await runner.packages();
-      } else if (penTestTarget.url == 'https://beta.onepub.dev') {
-        final name = 'onepub_staging_test_${runId}_assessment';
-        final authorization =
-            await issueBetaAssessmentCredentials(penTestTarget.url, name);
-        await storeAssessmentToken(privateTokens!.path, penTestTarget.url,
-            authorization['onepubToken'] as String);
-        fixtureBroker = await FixtureOAuth.startHarness(penTestTarget.url,
-            authorization: authorization);
-        runner.childEnvironment = fixtureBroker
-            .workerEnvironment(Platform.environment)
-          ..['_PUB_TEST_CONFIG_DIR'] = privateTokens.path;
+      if (fixtureBroker != null ||
+          Platform.environment.containsKey(FixtureOAuth.brokerKey)) {
         await runner.packages();
       } else {
-        runner.record('packages', 'blocked',
-            detail: 'Fixture OAuth authorization is required for package '
-                'creation and cleanup.');
+        runner.record(
+          'packages',
+          'blocked',
+          detail: 'Fixture OAuth authorization is required for package '
+              'creation and cleanup.',
+        );
       }
     }
     if (options['stress'] as bool) {
       if (runner.results.any((result) => result['status'] == 'blocked')) {
-        runner.record('stress', 'blocked',
-            detail: 'Earlier checks are incomplete; stress was not run.');
+        runner.record(
+          'stress',
+          'blocked',
+          detail: 'Earlier checks are incomplete; stress was not run.',
+        );
       } else {
         if (await targetVersion() != version) {
           throw StateError('Target version changed before stress tests.');
         }
-        await runner.run('stress', 'beta_pentest.dart',
-            ['--stress', '--requests=1000', '--concurrency=10']);
+        await runner.run('stress', 'beta_pentest.dart', [
+          '--stress',
+          '--requests=1000',
+          '--concurrency=10',
+        ]);
       }
     }
     if (await targetVersion() != version) {
-      runner.record('postflight', 'blocked',
-          detail: 'Deployed version changed during the assessment.');
+      runner.record(
+        'postflight',
+        'blocked',
+        detail: 'Deployed version changed during the assessment.',
+      );
     } else {
       runner.record('postflight', 'passed');
     }
+  } on PenTestPreflightException catch (error) {
+    runner.record('assessment', 'blocked', detail: error.detail);
+    print('Action: ${error.detail}');
   } catch (error) {
     // Exception text may contain credentials. Keep only the type.
     runner.record('assessment', 'blocked', detail: '${error.runtimeType}');
@@ -150,25 +211,61 @@ int penTestExitCode(List<Map<String, Object?>> results) {
   return results.any((result) => result['status'] != 'passed') ? 2 : 0;
 }
 
+/// Contains only runner-constructed diagnostic text, never response bodies.
+class PenTestPreflightException implements Exception {
+  const PenTestPreflightException(this.detail);
+
+  final String detail;
+}
+
 Future<String> targetVersion() async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final response = await readiness.check(client, '/api/status');
-    final version = response.statusCode == 200
-        ? readiness.versionFromStatus(response.body)
-        : null;
+    if (response.statusCode != 200) {
+      throw PenTestPreflightException(
+        'GET /api/status returned HTTP ${response.statusCode}. '
+        'Ask the target operator to check the deployment and status endpoint.',
+      );
+    }
+    final version = tryParseStatusVersion(response.body);
     if (version == null) {
-      throw StateError('Beta status unavailable.');
+      throw const PenTestPreflightException(
+        'GET /api/status returned HTTP 200 without a valid version. '
+        'Ask the target operator to check the status response and build.',
+      );
     }
     return version.toString();
+  } on SocketException {
+    throw const PenTestPreflightException(
+      'Could not connect to /api/status. Check target reachability and '
+      'ask the target operator to check the deployment.',
+    );
+  } on TimeoutException {
+    throw const PenTestPreflightException(
+      'Timed out checking /api/status. Ask the target operator to check '
+      'target health and network access.',
+    );
   } finally {
     client.close(force: true);
   }
 }
 
+Version? tryParseStatusVersion(String body) {
+  try {
+    return readiness.versionFromStatus(body);
+  } on FormatException {
+    return null;
+  }
+}
+
 class PenTestRunner {
-  PenTestRunner(this.root, this.directory, this.runId,
-      {this.timeout = const Duration(minutes: 10)});
+  PenTestRunner(
+    this.root,
+    this.directory,
+    this.runId, {
+    this.timeout = const Duration(minutes: 10),
+  });
 
   final String root;
   final Directory directory;
@@ -196,22 +293,23 @@ class PenTestRunner {
   void save() {
     final temporary = File(p.join(directory.path, 'report.json.tmp'))
       ..writeAsStringSync(
-          const JsonEncoder.withIndent('  ').convert({
-            'schemaVersion': 1,
-            'target': penTestTarget.url,
-            'runId': runId,
-            'version': version,
-            'started': started,
-            'finished': finished,
-            'results': results,
-            'coverageLimits': [
-              'Only listed cases ran; this is not a complete security audit.',
-              'Organisation/role/token suites require the separate isolated provisioning harness.',
-              'Browser, XSS, payment and JWKS tests need separate fixtures.',
-              'HTTP search responses do not establish search result isolation.',
-            ],
-          }),
-          flush: true);
+        const JsonEncoder.withIndent('  ').convert({
+          'schemaVersion': 1,
+          'target': penTestTarget.url,
+          'runId': runId,
+          'version': version,
+          'started': started,
+          'finished': finished,
+          'results': results,
+          'coverageLimits': [
+            'Only listed cases ran; this is not a complete security audit.',
+            'Organisation/role/token suites require the separate isolated provisioning harness.',
+            'Browser, XSS, payment and JWKS tests need separate fixtures.',
+            'HTTP search responses do not establish search result isolation.',
+          ],
+        }),
+        flush: true,
+      );
     dcli.chmod(temporary.path, permission: '600');
     temporary.renameSync(p.join(directory.path, 'report.json'));
   }
@@ -225,14 +323,16 @@ class PenTestRunner {
     StreamSubscription<List<int>>? errorSubscription;
     try {
       process = await Process.start(
-          'setsid', [p.join(root, 'tool', script), ...arguments],
-          workingDirectory: root,
-          includeParentEnvironment: false,
-          environment: {
-            ...childEnvironment,
-            'ONEPUB_PENTEST_RUN_ID': runId,
-            'ONEPUB_PENTEST_TARGET': penTestTarget.url
-          });
+        'setsid',
+        [p.join(root, 'tool', script), ...arguments],
+        workingDirectory: root,
+        includeParentEnvironment: false,
+        environment: {
+          ...childEnvironment,
+          'ONEPUB_PENTEST_RUN_ID': runId,
+          'ONEPUB_PENTEST_TARGET': penTestTarget.url,
+        },
+      );
       // Drain both streams while retaining bounded logs.
       var retained = 0;
       void capture(List<int> bytes) {
@@ -246,15 +346,25 @@ class PenTestRunner {
 
       final stdoutDone = Completer<void>();
       final stderrDone = Completer<void>();
-      outputSubscription = process.stdout.listen(capture,
-          onDone: stdoutDone.complete, onError: stdoutDone.completeError);
-      errorSubscription = process.stderr.listen(capture,
-          onDone: stderrDone.complete, onError: stderrDone.completeError);
+      outputSubscription = process.stdout.listen(
+        capture,
+        onDone: stdoutDone.complete,
+        onError: stdoutDone.completeError,
+      );
+      errorSubscription = process.stderr.listen(
+        capture,
+        onDone: stderrDone.complete,
+        onError: stderrDone.completeError,
+      );
       final code = await process.exitCode.timeout(timeout);
       await Future.wait([stdoutDone.future, stderrDone.future])
           .timeout(const Duration(seconds: 10));
-      record(name, code == 0 ? 'passed' : (code == 2 ? 'review' : 'blocked'),
-          code: code, detail: '$name.log');
+      record(
+        name,
+        code == 0 ? 'passed' : (code == 2 ? 'review' : 'blocked'),
+        code: code,
+        detail: '$name.log',
+      );
       return code == 0;
     } catch (error) {
       if (process != null) {
@@ -274,8 +384,11 @@ class PenTestRunner {
   }
 
   Future<void> packages() async {
-    if (!await run('activation', 'beta_ready_watch.dart',
-        ['--version=$version', '--minutes=1', '--interval-seconds=15'])) {
+    if (!await run('activation', 'beta_ready_watch.dart', [
+      '--version=$version',
+      '--minutes=1',
+      '--interval-seconds=15',
+    ])) {
       record('packages', 'blocked', detail: 'Test activation unavailable.');
       return;
     }
@@ -283,12 +396,14 @@ class PenTestRunner {
       'traversal',
       'symlink',
       'duplicate_pubspec',
-      'oversized_readme'
+      'oversized_readme',
     ]) {
       final package = 'onepub_staging_test_${runId}_$fixture';
       final fixtures = p.join(directory.path, fixture);
-      if (!await run('generate_$fixture', 'beta_archive_fixtures.dart',
-          ['--output=$fixtures', '--package=$package'])) {
+      if (!await run('generate_$fixture', 'beta_archive_fixtures.dart', [
+        '--output=$fixtures',
+        '--package=$package',
+      ])) {
         return;
       }
       // Persist recovery identity before any network mutation.
@@ -298,16 +413,21 @@ class PenTestRunner {
         await run('archive_$fixture', 'beta_archive_upload.dart', [
           '--file=${p.join(fixtures, '$fixture.tar.gz')}',
           '--package=$package',
-          '--expect=reject'
+          '--expect=reject',
         ]);
       } finally {
         // The uploader also cleans up; this recovers child failure/timeouts.
-        cleaned = await run('cleanup_$fixture', 'beta_archive_upload.dart',
-            ['--cleanup-only', '--package=$package']);
+        cleaned = await run('cleanup_$fixture', 'beta_archive_upload.dart', [
+          '--cleanup-only',
+          '--package=$package',
+        ]);
       }
       if (!cleaned) {
-        record('packages', 'blocked',
-            detail: 'Cleanup incomplete for $package; stop and recover.');
+        record(
+          'packages',
+          'blocked',
+          detail: 'Cleanup incomplete for $package; stop and recover.',
+        );
         return;
       }
     }
