@@ -6,6 +6,43 @@ import 'package:test/test.dart';
 import '../../../tool/test_evidence.dart';
 
 void main() {
+  test('a green final event cannot hide a failure or a required skip', () {
+    final evidence = TestEvidence({}, requiredCaseFiles: {'test/roles.dart'});
+    void record(int id, String path, String result, {bool skip = false}) {
+      for (final event in [
+        {
+          'type': 'suite',
+          'suite': {'id': id, 'path': path}
+        },
+        {
+          'type': 'testStart',
+          'time': 1,
+          'test': {'id': id, 'suiteID': id, 'name': path}
+        },
+        {
+          'type': 'testDone',
+          'testID': id,
+          'time': 2,
+          'hidden': false,
+          'skipped': skip,
+          'result': result
+        },
+      ]) {
+        evidence.addLine(jsonEncode(event));
+      }
+    }
+
+    record(1, 'test/ordinary.dart', 'success');
+    record(2, 'test/optional.dart', 'success', skip: true);
+    record(3, 'test/roles.dart', 'success', skip: true);
+    record(4, 'test/failed.dart', 'failure');
+    evidence.addLine(jsonEncode({'type': 'done', 'success': true}));
+    expect(evidence.validationErrors([]), [
+      'Required access-control case skipped: test/roles.dart',
+      'Test failed: test/failed.dart',
+    ]);
+  });
+
   test('retains dispositions and timing without arbitrary output or secrets',
       () {
     final evidence = TestEvidence({'sensitive-token'});

@@ -66,7 +66,7 @@ void main() {
     'team membership negative',
     () async {
       if (!TestUsers.initialised) {
-        stdout.writeln(
+        markTestSkipped(
           'Skipping team membership negative test: requires provisioned '
           'test users.',
         );
@@ -76,7 +76,7 @@ void main() {
       await withAdmin(config, (context) async {
         final forbiddenTeam = await resolveForbiddenTeam(config);
         if (forbiddenTeam == null) {
-          stdout.writeln(
+          markTestSkipped(
             'Skipping team membership negative test: no non-everyone team '
             'available beyond the publish team.',
           );

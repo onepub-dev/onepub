@@ -166,7 +166,7 @@ void main() {
     'token export enforces identity role-rank boundaries',
     () async {
       if (!_hasProvisionedRoleCoverage()) {
-        stdout.writeln(
+        markTestSkipped(
           'Skipping permission test: requires system-admin provisioned users '
           'with distinct non-admin roles.',
         );
@@ -339,7 +339,7 @@ void main() {
     'team members cannot export other member tokens',
     () async {
       if (!_hasProvisionedRoleCoverage()) {
-        stdout.writeln(
+        markTestSkipped(
           'Skipping permission test: requires system-admin provisioned users '
           'with distinct non-admin roles.',
         );
@@ -378,7 +378,7 @@ void main() {
     'member credentials cannot provision SCIM users',
     () async {
       if (!_hasProvisionedRoleCoverage()) {
-        stdout.writeln(
+        markTestSkipped(
           'Skipping permission test: requires system-admin provisioned users '
           'with distinct non-admin roles.',
         );

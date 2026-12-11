@@ -54,7 +54,7 @@ void main() {
     'token invalidation',
     () async {
       if (!TestUsers.initialised) {
-        stdout.writeln(
+        markTestSkipped(
           'Skipping token invalidation: requires provisioned test users.',
         );
         return;

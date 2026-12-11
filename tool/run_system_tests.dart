@@ -20,12 +20,20 @@ const _localUrl = 'https://squarephone.biz';
 const _stagingUrl = 'https://beta.onepub.dev';
 const _downloadLimitOrgIdDefault = '326';
 const _dartTestConfigPath = 'dart_test.yaml';
+const _stagingTests = 'test/src/onepub_command/staging';
+const _accessControlFiles = {
+  '$_stagingTests/cross_org_isolation_test.dart',
+  '$_stagingTests/permissions_negative_test.dart',
+  '$_stagingTests/team_negative_test.dart',
+  '$_stagingTests/token_invalidation_test.dart',
+};
 final String _onepubRepoRoot =
     Directory.fromUri(Platform.script.resolve('..')).absolute.path;
 
 enum TestSuite {
   onepubCommand,
   staging,
+  accessControl,
   integration,
   unit,
   manual,
@@ -54,6 +62,7 @@ void main(List<String> args) async {
       allowed: [
         'onepub-command',
         'staging',
+        'access-control',
         'integration',
         'unit',
         'manual',
@@ -97,6 +106,13 @@ void main(List<String> args) async {
     targetUrl = _resolveUrl(system, targetUrl);
 
     final suite = _parseSuite((results['suite'] as String?) ?? _chooseSuite());
+    if (suite == TestSuite.accessControl && targetUrl == _stagingUrl) {
+      throw StateError(
+        'The role and team suite requires an isolated local test database. '
+        'Run op-build from onepub-deploy with --no-build --no-deploy '
+        '--local-validation --system-test-suite access-control.',
+      );
+    }
     final nameFilter = (results['name'] as String?)?.trim();
     final extra = List<String>.from(results['extra'] as List<dynamic>);
 
@@ -515,6 +531,7 @@ bool _suiteRequiresTestEndpoints(TestSuite suite) {
       return false;
     case TestSuite.onepubCommand:
     case TestSuite.staging:
+    case TestSuite.accessControl:
     case TestSuite.integration:
     case TestSuite.downloadRate:
     case TestSuite.downloadBytes:
@@ -537,6 +554,7 @@ String _chooseSuite() => menu(
       options: [
         'onepub-command',
         'staging',
+        'access-control',
         'integration',
         'unit',
         'manual',
@@ -574,6 +592,8 @@ TestSuite _parseSuite(String value) {
       return TestSuite.onepubCommand;
     case 'staging':
       return TestSuite.staging;
+    case 'access-control':
+      return TestSuite.accessControl;
     case 'integration':
       return TestSuite.integration;
     case 'unit':
@@ -603,6 +623,8 @@ String _suiteLabel(TestSuite suite) {
       return 'onepub command tests';
     case TestSuite.staging:
       return 'staging tests';
+    case TestSuite.accessControl:
+      return 'cross-organisation, role and team access tests';
     case TestSuite.integration:
       return 'integration tagged tests';
     case TestSuite.unit:
@@ -646,6 +668,8 @@ List<String> _buildDartTestCommand({
       args
         ..add('-t')
         ..add('staging');
+    case TestSuite.accessControl:
+      args.addAll(_accessControlFiles);
     case TestSuite.integration:
       args
         ..add('-t')
@@ -702,6 +726,7 @@ String _excludeTagsForSuite(TestSuite suite) {
     case TestSuite.onepubCommand:
       return 'manual || staging';
     case TestSuite.staging:
+    case TestSuite.accessControl:
       return 'manual';
     case TestSuite.integration:
       return 'manual || staging';
@@ -804,7 +829,8 @@ Future<int> _runDartTestCommand({
       if (lane.key == 'independent') '4' else '1',
       ...lane.value,
     ]);
-    final evidence = TestEvidence(secrets, rootDirectory: _onepubRepoRoot);
+    final evidence = TestEvidence(secrets,
+        rootDirectory: _onepubRepoRoot, requiredCaseFiles: _accessControlFiles);
     final discovered = [...inventory.independent, ...inventory.serial];
     final selectors = args.where((arg) => arg.startsWith('test/')).toList();
     final candidateFiles = lane.value.isNotEmpty
@@ -940,6 +966,7 @@ bool _isConcurrencyArg(String arg) =>
 bool _shouldRunSerial({required TestSuite suite, required String targetUrl}) {
   switch (suite) {
     case TestSuite.staging:
+    case TestSuite.accessControl:
     case TestSuite.downloadRate:
     case TestSuite.downloadBytes:
     case TestSuite.downloadPubFlow:

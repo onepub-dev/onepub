@@ -11,9 +11,12 @@ class TestEvidence {
   final Set<String> secrets;
   final String rootDirectory;
   final Set<String> observedSuiteFiles = {};
+  final Set<String> requiredCaseFiles;
+  final Set<int> _requiredSuiteIds = {};
   var completedSuccessfully = false;
 
-  TestEvidence(this.secrets, {String? rootDirectory})
+  TestEvidence(this.secrets,
+      {String? rootDirectory, this.requiredCaseFiles = const {}})
       : rootDirectory = rootDirectory ?? Directory.current.path;
 
   String _absolute(String path) =>
@@ -44,6 +47,10 @@ class TestEvidence {
       final path = suite['path'];
       if (path is String) {
         observedSuiteFiles.add(_absolute(path));
+        if (requiredCaseFiles
+            .any((file) => _absolute(file) == _absolute(path))) {
+          _requiredSuiteIds.add(suite['id'] as int);
+        }
         event['path'] = sanitize(path);
         event['suiteID'] = suite['id'];
       }
@@ -92,6 +99,12 @@ class TestEvidence {
             'Selected test file was not loaded: $file',
         if (cases.values.any((value) => !value.containsKey('result')))
           'Test cases did not complete',
+        for (final value in cases.values)
+          if (value.containsKey('result') && value['result'] != 'success')
+            'Test failed: ${value['name']}'
+          else if (value['skipped'] == true &&
+              _requiredSuiteIds.contains(value['suiteID']))
+            'Required access-control case skipped: ${value['name']}',
       ];
 
   void write(Directory directory,
