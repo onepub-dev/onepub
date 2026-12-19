@@ -8,7 +8,6 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:dcli_core/dcli_core.dart';
-import 'package:dcli_input/dcli_input.dart';
 import 'package:dcli_terminal/dcli_terminal.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:strings/strings.dart';
@@ -134,12 +133,11 @@ You are not logged into OnePub.
 run: onepub login'''));
     }
     try {
-      await echo('checking status...  ');
+      print('Checking server status...');
 
       final status = await API().status();
 
       if (status.statusCode == 200) {
-        print('');
         print(green(status.message));
         print('');
         print('Server Version: ${status.version}');
@@ -153,7 +151,6 @@ run: onepub login'''));
           print(red('${'*' * 40} ERROR ${'*' * 40}'));
         }
       } else {
-        print('');
         print(red(status.message));
       }
     } on IOException catch (e) {

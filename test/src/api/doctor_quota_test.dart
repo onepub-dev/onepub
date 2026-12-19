@@ -89,6 +89,7 @@ void main() {
       });
       expect(requests, ['/api/organisation/download-quota', '/api/status']);
       final report = output.join('\n');
+      expect(output, contains('Checking server status...'));
       expect(report, contains('Server healthy'));
       if (status == 200) {
         expect(report, contains(data['resetDisplay']));
