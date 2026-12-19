@@ -490,7 +490,7 @@ packages:
     source: hosted
     version: "1.1.1"
   revault_api:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       name: revault_api
       sha256: b2f6c346ce6a4eca15741d4453e6a4794c049d2ea5a7a1827308b6a8c931b9c5

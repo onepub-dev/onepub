@@ -16,7 +16,6 @@ dependencies:
   path: 1.9.1
   pub_semver: ^2.2.1
   pubspec_manager: ^4.1.1
-  revault_api: ^0.7.0
   scope: 5.1.0
   settings_yaml: ^8.3.2
   stack_trace: ^1.12.2
@@ -31,6 +30,7 @@ dev_dependencies:
   boolean_selector: 2.1.2
   dcli: ^10.4.3
   lint_hard: ^8.0.1
+  revault_api: ^0.7.0
   test: ^1.25.5
 executables:
   onepub:
