@@ -14,6 +14,7 @@ import 'package:pub_semver/pub_semver.dart';
 import 'package:strings/strings.dart';
 
 import '../api/api.dart';
+import '../api/download_quota.dart';
 import '../onepub_settings.dart';
 import '../util/one_pub_token_store.dart';
 import '../util/printerr.dart';
@@ -100,6 +101,24 @@ class DoctorCommand extends Command<int> {
     // }
   }
 
+  Future<void> _printQuota(OnePubSettings settings) async {
+    print(blue('\nMonthly downloads'));
+    try {
+      final quota = await DownloadQuota.fetch();
+      if (quota != null) {
+        for (final entry in quota.details.entries) {
+          final label = '${entry.key}:'.padRight(16);
+          print('$label${entry.value}');
+        }
+      } else {
+        print('Download quota unavailable.');
+      }
+    } on Exception {
+      print('Download quota unavailable.');
+    }
+    _colprint(['History:', settings.resolveWebEndPoint('PackageHistoryList')]);
+  }
+
   Future<void> _status() async {
     print('');
     print(blue('Status'));
@@ -108,6 +127,7 @@ class DoctorCommand extends Command<int> {
       _colprint(['Logged In:', 'true']);
       _colprint(['Active Member:', settings.operatorEmail]);
       _colprint(['Organisation:', settings.organisationName]);
+      await _printQuota(settings);
     } else {
       print(orange('''
 You are not logged into OnePub.

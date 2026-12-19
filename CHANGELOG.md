@@ -1,4 +1,5 @@
 # Unreleased
+- When signed in, run `onepub doctor` to see your monthly download allowance, usage, remaining space and reset time in your OnePub profile’s time zone.
 - Publish CLI binaries and replace the latest downloads only on version tags.
 
 # 7.2.0

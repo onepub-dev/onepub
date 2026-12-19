@@ -493,10 +493,10 @@ packages:
     dependency: "direct main"
     description:
       name: revault_api
-      sha256: e8cd9d0e550a5ad1ed281109f59204278c96076d5b6ecd144f5fd735b56279e8
+      sha256: b2f6c346ce6a4eca15741d4453e6a4794c049d2ea5a7a1827308b6a8c931b9c5
       url: "https://pub.dev"
     source: hosted
-    version: "0.6.2"
+    version: "0.7.0"
   scope:
     dependency: "direct main"
     description:
