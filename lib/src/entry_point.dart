@@ -28,6 +28,7 @@ Future<void> entrypoint({
   required List<String> args,
   required String executableName,
 }) async {
+  final projectScoped = MyRunner.isProjectScopedCommand(args);
   try {
     final runner = MyRunner(args, executableName, _description);
     try {
@@ -35,10 +36,20 @@ Future<void> entrypoint({
       await runner.init();
       await runner.run(runner.args);
     } on FormatException catch (e) {
+      if (projectScoped) {
+        printerr('Invalid project command. See onepub project or run --help.');
+        exitCode = 1;
+        return;
+      }
       printerr(e.message);
       // this is an Exception (generally from the server, not a usage problem)
       //showUsage();
     } on UsageException catch (e) {
+      if (projectScoped) {
+        printerr('Invalid project command. See onepub project or run --help.');
+        exitCode = 1;
+        return;
+      }
       printerr(e.message);
       printerr('');
       printerr(e.usage);
@@ -54,6 +65,12 @@ Future<void> entrypoint({
     // we need to capture everything.
     // ignore: avoid_catches_without_on_clauses
   } catch (e, s) {
+    if (projectScoped) {
+      printerr(
+          'Project operation failed. Check local files and configuration.');
+      exitCode = 1;
+      return;
+    }
     ulog.logerr('$e\n$s');
   }
 }

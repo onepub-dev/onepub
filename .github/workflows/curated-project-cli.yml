@@ -1,0 +1,34 @@
+name: Curated project CLI local tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'bin/**'
+      - 'test/src/project/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/curated-project-cli.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  local-project-fixtures:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: dart analyze
+      - run: >-
+          dart test test/src/project test/src/my_runner_test.dart
+          test/src/api/login_commands_test.dart test/src/api/login_routing_test.dart
+          test/src/tool/system_test_inventory_test.dart --reporter expanded

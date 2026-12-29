@@ -14,7 +14,9 @@ import 'commands/export.dart';
 import 'commands/import.dart';
 import 'commands/login.dart';
 import 'commands/logout.dart';
+import 'commands/project.dart';
 import 'commands/pub.dart' as onepub;
+import 'commands/run.dart';
 import 'exceptions.dart';
 import 'onepub_settings.dart';
 
@@ -34,11 +36,21 @@ class MyRunner extends CommandRunner<int> {
     }
   }
 
+  static bool isProjectScopedCommand(Iterable<String> arguments) {
+    final command = arguments.where((arg) => !arg.startsWith('-')).firstOrNull;
+    return const {'project', 'run'}.contains(command);
+  }
+
   /// Keeps the historical `onepub login` spelling while `login` also owns
   /// explicit authentication-method subcommands.
   static List<String> normalizeArgs(Iterable<String> arguments) {
     final normalized = List<String>.of(arguments);
-    final loginIndex = normalized.indexOf('login');
+    // Only normalize the root login command. A child command passed after
+    // `run --` may itself be named login.
+    final loginIndex = normalized.indexWhere((arg) => !arg.startsWith('-'));
+    if (loginIndex == -1 || normalized[loginIndex] != 'login') {
+      return normalized;
+    }
     if (loginIndex != -1 &&
         normalized.skip(loginIndex + 1).every((arg) => arg == '--choose')) {
       normalized.add('_interactive');
@@ -70,7 +82,9 @@ class MyRunner extends CommandRunner<int> {
   bool _requiresSettings(ArgResults results) {
     var current = results;
 
-    if (current.command == null) {
+    if (current.command == null ||
+        const {'project', 'run'}.contains(current.command!.name)) {
+      // Project context is independent of the legacy global login and settings.
       return false;
     }
 
@@ -105,6 +119,8 @@ class MyRunner extends CommandRunner<int> {
     addCommand(ImportCommand());
     addCommand(ExportCommand());
     addCommand(onepub.PubCommand());
+    addCommand(ProjectCommand());
+    addCommand(RunCommand());
   }
 
   // @override

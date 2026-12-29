@@ -1,4 +1,5 @@
 # Unreleased
+- Add project-local curated repository links, URL-bound Dart credential setup, a scoped command runner and VS Code settings integration. Requires a compatible project-serving OnePub service.
 - When signed in, run `onepub doctor` to see your monthly download allowance, usage, remaining space and reset time in your OnePub profile’s time zone.
 - Publish CLI binaries and replace the latest downloads only on version tags.
 

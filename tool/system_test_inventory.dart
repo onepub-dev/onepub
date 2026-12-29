@@ -84,6 +84,8 @@ const independentTestFiles = <String>{
   'test/src/tool/test_evidence_test.dart',
   'test/src/tool/shared_publish_fixture_test.dart',
   'test/src/util/send_command_test.dart',
+  'test/src/project/project_context_test.dart',
+  'test/src/project/project_cli_test.dart',
 };
 
 ({List<String> independent, List<String> serial}) systemTestInventory(
