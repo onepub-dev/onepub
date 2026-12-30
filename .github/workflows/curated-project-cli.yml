@@ -81,7 +81,9 @@ jobs:
             'test/src/api/import_audit_test.dart',
             'test/src/onepub_settings_test.dart'
           )
-          $failed = $false
+          # The historical baseline is diagnostic. The candidate must pass every
+          # identical legacy assertion, even if the baseline fails.
+          $candidateFailed = $false
           foreach ($checkout in @('baseline', 'candidate')) {
             Push-Location $checkout
             try {
@@ -92,9 +94,9 @@ jobs:
               dart test @testFiles --reporter expanded
               $code = $LASTEXITCODE
               Write-Host "$checkout test exit: $code"
-              if ($code -ne 0) { $failed = $true }
+              if ($checkout -eq 'candidate' -and $code -ne 0) { $candidateFailed = $true }
             } finally {
               Pop-Location
             }
           }
-          if ($failed) { exit 1 }
+          if ($candidateFailed) { exit 1 }
