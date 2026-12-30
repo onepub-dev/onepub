@@ -79,7 +79,9 @@ Future<void> main(List<String> args) async {
     url = assertSafeOnePubTestUrl('http://127.0.0.1:${server.port}',
         source: 'curated project CLI loopback fixture');
     final config = p.join(temp.path, 'config');
-    final dartConfig = p.join(config, 'dart');
+    final dartConfig = Platform.isMacOS
+        ? p.join(temp.path, 'Library', 'Application Support', 'dart')
+        : p.join(config, 'dart');
     Directory(dartConfig).createSync(recursive: true);
     final pathSeparator = Platform.isWindows ? ';' : ':';
     final inheritedPath = Platform.environment['PATH'] ?? '';

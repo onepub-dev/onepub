@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:onepub/src/onepub_settings.dart';
 import 'package:onepub/src/util/login_persistence.dart';
 import 'package:onepub/src/util/one_pub_token_store.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'login_preferences_test.dart' show completed;
@@ -16,13 +17,14 @@ void main() {
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('onepub-save-');
-    settings = OnePubSettings(pathToSettings: '${directory.path}/onepub.yaml')
-      ..onepubUrl = 'http://localhost:58080'
-      ..obfuscatedOrganisationId = 'old-org'
-      ..organisationName = 'Old organisation'
-      ..operatorEmail = 'old@example.test';
+    settings =
+        OnePubSettings(pathToSettings: p.join(directory.path, 'onepub.yaml'))
+          ..onepubUrl = 'http://localhost:58080'
+          ..obfuscatedOrganisationId = 'old-org'
+          ..organisationName = 'Old organisation'
+          ..operatorEmail = 'old@example.test';
     await settings.save();
-    tokens = File('${directory.path}/tokens/pub-tokens.json');
+    tokens = File(p.join(directory.path, 'tokens', 'pub-tokens.json'));
     await tokens.parent.create();
     await tokens.writeAsString(jsonEncode({
       'version': 1,
@@ -43,7 +45,7 @@ void main() {
     final oldTokens = await tokens.readAsBytes();
     settings.obfuscatedOrganisationId = 'partial-new-org';
     await settings.save();
-    await File('${tokens.parent.path}/onepub-login-recovery.json')
+    await File(p.join(tokens.parent.path, 'onepub-login-recovery.json'))
         .writeAsString(jsonEncode({
       'version': 1,
       'destinations': {
