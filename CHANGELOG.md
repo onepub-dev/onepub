@@ -1,4 +1,6 @@
-# Unreleased
+# 7.3.0
+- Create missing CLI settings directly with the secure new-file save, without first touching an ordinary file. Existing file access policies remain unchanged by this initialization.
+- Add project-local curated repository links, URL-bound Dart credential setup, a scoped command runner and VS Code settings integration. Requires a compatible project-serving OnePub service. The new operations fail closed when that server has not confirmed the supported project protocol; legacy commands do not negotiate it.
 - When signed in, run `onepub doctor` to see your monthly download allowance, usage, remaining space and reset time in your OnePub profile’s time zone.
 - Publish CLI binaries and replace the latest downloads only on version tags.
 
