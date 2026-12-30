@@ -72,28 +72,13 @@ class OnePubSettings {
   /// Loads the [OnePubSettings] from the default location
   /// unless the ONEPUB_PATH env var exists and then we
   /// load from that path.
-  OnePubSettings._load({required bool create}) {
-    if (create) {
-      if (!exists(defaultPathToSettings)) {
-        _create(pathToDir: defaultPathToSettingsDir);
-      }
-    }
+  OnePubSettings._load() {
     pathToSettings = defaultPathToSettings;
     _settings = _loadYaml(pathToDir: defaultPathToSettingsDir);
   }
 
   /// [pathToDir] the directory to load the settings file from.
-  /// If [create] is true then the settings file and directory will be
-  /// created.
-  /// if [create] is true and the settings file already exists then
-  /// a [ExitException] will be thrown.
-  OnePubSettings._loadFromPath(
-      {required String pathToDir, required bool create}) {
-    if (create) {
-      if (!exists(pathToDir)) {
-        _create(pathToDir: pathToDir);
-      }
-    }
+  OnePubSettings._loadFromPath({required String pathToDir}) {
     pathToSettings = join(pathToDir, defaultSettingsFilename);
     _settings = _loadYaml(pathToDir: pathToDir);
   }
@@ -101,14 +86,19 @@ class OnePubSettings {
   /// Call [use] to obtain the current OnePubSettings file.
   /// If no scope exists we return the settings file stored
   /// at the default location ~/onepub/onepub.yaml
-  factory OnePubSettings.use() => Scope.use(scopeKey,
-      withDefault: () => OnePubSettings._load(create: false));
+  factory OnePubSettings.use() =>
+      Scope.use(scopeKey, withDefault: OnePubSettings._load);
 
-  /// Creates the onepub.yaml file at [defaultPathToSettingsDir] but does not
-  /// initialise nor load it.
-  static void _create({required String pathToDir}) {
+  /// Create a missing settings file directly via SettingsYaml's secure
+  /// new-file path. A plain touch followed by save creates an ordinary
+  /// inherited ACL on Windows, which may be unsafe to reproduce.
+  /// As with SettingsYaml, the parent must be trusted and concurrent
+  /// mutation of its settings files is unsupported.
+  static Future<void> _create(
+      {required String pathToDir, bool versioned = false}) async {
     final pathToSettingsFile = join(pathToDir, defaultSettingsFilename);
-    if (exists(pathToSettingsFile)) {
+    if (FileSystemEntity.typeSync(pathToSettingsFile, followLinks: false) !=
+        FileSystemEntityType.notFound) {
       final message =
           'The OnePubSettings file at $pathToSettingsFile alread exists.';
       logerr(red(message));
@@ -117,7 +107,9 @@ class OnePubSettings {
     if (!exists(pathToDir)) {
       createDir(pathToDir, recursive: true);
     }
-    touch(pathToSettingsFile, create: true);
+    final settings = SettingsYaml.fromString(
+        content: versioned ? 'version: 1' : '', filePath: pathToSettingsFile);
+    await settings.save();
   }
 
   static SettingsYaml _loadYaml({required String pathToDir}) {
@@ -151,13 +143,16 @@ Fix the YAML syntax, or move the file aside and rerun OnePub to recreate it.''')
   /// in the directory [pathToSettingsDir]
   /// into a new scope.
   static Future<T> withPathTo<T>(
-      String pathToSettingsDir, Future<T> Function() action) {
-    final innerSettings = OnePubSettings._loadFromPath(
-        pathToDir: pathToSettingsDir, create: true);
+      String pathToSettingsDir, Future<T> Function() action) async {
+    if (!exists(pathToSettingsDir)) {
+      await _create(pathToDir: pathToSettingsDir);
+    }
+    final innerSettings =
+        OnePubSettings._loadFromPath(pathToDir: pathToSettingsDir);
 
     final scope = Scope()..value(scopeKey, innerSettings);
 
-    return scope.run<T>(() => action());
+    return await scope.run<T>(() => action());
   }
 
   /// Path to the .onepub settings directory
@@ -276,12 +271,10 @@ Fix the YAML syntax, or move the file aside and rerun OnePub to recreate it.''')
 
   static Future<void> install({required bool dev}) async {
     final create = !exists(defaultPathToSettings);
-    final settings = OnePubSettings._load(create: create);
-
     if (create) {
-      // creaet default settings file.
-      defaultPathToSettings.write('version: 1');
+      await _create(pathToDir: defaultPathToSettingsDir, versioned: true);
     }
+    final settings = OnePubSettings._load();
 
     if (settings.onepubUrl == null || settings.onepubUrl!.isEmpty || dev) {
       await settings.config(dev: dev);

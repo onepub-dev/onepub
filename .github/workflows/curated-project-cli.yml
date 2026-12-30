@@ -33,6 +33,7 @@ jobs:
           test/src/api/login_commands_test.dart test/src/api/login_routing_test.dart
           test/src/api/doctor_quota_test.dart test/src/api/import_audit_test.dart
           test/src/api/release_contract_test.dart test/src/onepub_settings_test.dart
+          test/src/onepub_settings_creation_test.dart
           test/src/util/login_persistence_test.dart test/src/util/login_file_transaction_test.dart
           test/src/util/login_preferences_test.dart test/src/util/send_command_test.dart
           test/src/tool/system_test_inventory_test.dart --reporter expanded

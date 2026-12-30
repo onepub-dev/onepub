@@ -70,6 +70,7 @@ const independentTestFiles = <String>{
   'test/test_settings_test.dart',
   'test/system_test_settings_test.dart',
   'test/src/onepub_settings_test.dart',
+  'test/src/onepub_settings_creation_test.dart',
   'test/src/api/release_contract_test.dart',
   'test/src/api/import_audit_test.dart',
   'test/src/api/oidc_exchange_test.dart',
