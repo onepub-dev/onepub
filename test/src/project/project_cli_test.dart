@@ -364,7 +364,7 @@ operatorEmail: sample@example.test
     expect(tokens.readAsStringSync(), preTokens);
     expect(Directory(p.join(legacy.path, '.vscode')).existsSync(), isFalse);
     expect(
-        File(p.join(legacy.path, 'onepub.project.json')).existsSync(), isFalse);
+        File(p.join(legacy.path, 'onepub.project.yaml')).existsSync(), isFalse);
     expect(environment['PUB_HOSTED_URL'], '$url/not-a-project/');
   });
 
@@ -376,7 +376,7 @@ operatorEmail: sample@example.test
       capability = version;
       final result = await cli(a, link);
       expect(result.exitCode, isNot(0));
-      expect(File(p.join(a.path, 'onepub.project.json')).existsSync(), isFalse);
+      expect(File(p.join(a.path, 'onepub.project.yaml')).existsSync(), isFalse);
     }
     expect(capabilityRequests, 4);
     expect(requests, isEmpty);

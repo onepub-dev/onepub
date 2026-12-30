@@ -20,7 +20,7 @@ onepub run -- flutter pub get
 onepub run -- fvm flutter pub get
 ```
 
-`link` creates `onepub.project.json` in the closest package (even if run from a
+`link` creates `onepub.project.yaml` in the closest package (even if run from a
 subdirectory), containing only the format version, project ID and hosted URL.
 Commit it if the repository is meant to share the link. Existing conflicting
 links are not overwritten. Review the link against the trusted OnePub project
@@ -48,11 +48,9 @@ server downgrade or migration; the CLI cannot interpose on IDE requests.
 
 Existing commands (login, logout, import, export, doctor, pub add, pub private
 and global package commands) do not negotiate this capability, and normal Dart
-commands in unlinked projects remain unchanged. This supports an additive
-7.3.0 CLI release after Linux/Windows/macOS compatibility CI and independent
-review, even before a compatible beta service is enabled. The curated commands
-remain unavailable on older servers. Version 7.3.0 contains client support only;
-the server contract must still be qualified before rollout.
+commands in unlinked projects remain unchanged. YAML links require a CLI
+newer than 7.3.0. The curated commands remain unavailable on older servers.
+Qualify the server contract before rollout.
 No feature rollout, migration, publication or production route change is
 automatically implied by publishing a compatible CLI.
 
@@ -112,7 +110,7 @@ machine-wide environment is patched.
 
 Close the linked IDE window before changing policy context. Review and remove
 only the project's `dart.env.PUB_HOSTED_URL` setting, preserving any other IDE
-configuration, then remove/relink the non-secret `onepub.project.json` using the
+configuration, then remove/relink the non-secret `onepub.project.yaml` using the
 new server-provided project ID and URL. An existing exact URL credential may be
 needed by another clone of the same project; do not remove it automatically.
 When no other clone uses it, Dart's `pub token remove <project-hosted-url>`

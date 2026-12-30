@@ -9,6 +9,7 @@ import 'package:onepub/src/token_store/credential.dart';
 import 'package:onepub/src/token_store/token_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
 void main() {
   late Directory temp;
@@ -53,7 +54,8 @@ void main() {
   test('local link preserves exact stable URL and stores no token', () {
     final context = link();
     final config = File(p.join(package.path, ProjectContext.filename));
-    expect(jsonDecode(config.readAsStringSync()), {
+    expect(p.basename(config.path), 'onepub.project.yaml');
+    expect(loadYaml(config.readAsStringSync()), {
       'version': 1,
       'projectId': 'project-a',
       'hostedUrl': url,
@@ -68,6 +70,14 @@ void main() {
             dev: true),
         throwsA(isA<ExitException>()));
     expect(config.readAsStringSync(), isNot(contains('project-b')));
+  });
+
+  test('preserves YAML scalar-like project IDs as strings', () {
+    ProjectContext.link(package,
+        projectId: '001',
+        hostedUrl: 'http://127.0.0.1:9876/p/org/001/',
+        dev: true);
+    expect(ProjectContext.load(package, dev: true).projectId, '001');
   });
 
   test('nested package does not inherit a containing project’s link', () {
@@ -111,13 +121,12 @@ void main() {
 
   test('reject token-bearing or unsupported project files', () {
     link();
-    File(p.join(package.path, ProjectContext.filename))
-        .writeAsStringSync(jsonEncode({
-      'version': 1,
-      'projectId': 'project-a',
-      'hostedUrl': url,
-      'token': 'synthetic-should-not-be-read',
-    }));
+    final file = File(p.join(package.path, ProjectContext.filename))
+      ..writeAsStringSync('token: synthetic-should-not-be-read\n',
+          mode: FileMode.append);
+    expect(() => ProjectContext.load(package, dev: true),
+        throwsA(isA<ExitException>()));
+    file.writeAsStringSync('projectId: [synthetic-should-not-be-read');
     expect(
         () => ProjectContext.load(package, dev: true),
         throwsA(isA<ExitException>().having((e) => e.message, 'message',

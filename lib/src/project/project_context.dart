@@ -1,8 +1,8 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
+import 'package:yaml/yaml.dart';
 
 import '../exceptions.dart';
 import '../token_store/credential.dart';
@@ -12,7 +12,7 @@ import '../token_store/token_store.dart';
 /// A local link to a server-assigned project. This file contains no credentials
 /// and is never an authority for project membership or package approvals.
 class ProjectContext {
-  static const filename = 'onepub.project.json';
+  static const filename = 'onepub.project.yaml';
   static final _idPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
   static const _trustedHosts = {
     'onepub.dev',
@@ -96,7 +96,7 @@ class ProjectContext {
     return Uri.parse('$authority$path');
   }
 
-  static ProjectContext link(Directory startingDirectory,
+  factory ProjectContext.link(Directory startingDirectory,
       {required String projectId,
       required String hostedUrl,
       required bool dev}) {
@@ -119,11 +119,11 @@ class ProjectContext {
     file
       ..createSync(exclusive: true)
       ..writeAsStringSync(
-        '${const JsonEncoder.withIndent('  ').convert({
-              'version': 1,
-              'projectId': context.projectId,
-              'hostedUrl': context.hostedUrl.toString(),
-            })}\n',
+        // Both values have a restricted alphabet. Quote IDs such as
+        // "true" and "001" to preserve their exact string representation.
+        'version: 1\n'
+        "projectId: '${context.projectId}'\n"
+        "hostedUrl: '${context.hostedUrl}'\n",
         flush: true,
       );
     return context;
@@ -143,18 +143,20 @@ class ProjectContext {
       if (file.lengthSync() > 4096) {
         throw const FormatException();
       }
-      contents = jsonDecode(file.readAsStringSync());
+      contents = loadYaml(file.readAsStringSync());
+    } on YamlException {
+      throw _failure('Invalid $filename.');
     } on FormatException {
       // Do not echo file contents in diagnostics.
-      throw _failure('Invalid onepub.project.json.');
+      throw _failure('Invalid $filename.');
     }
-    if (contents is! Map<String, dynamic> ||
+    if (contents is! YamlMap ||
         contents.length != 3 ||
         contents['version'] is! int ||
         contents['version'] != 1 ||
         contents['projectId'] is! String ||
         contents['hostedUrl'] is! String) {
-      throw _failure('Invalid onepub.project.json.');
+      throw _failure('Invalid $filename.');
     }
     final projectId = contents['projectId'] as String;
     return ProjectContext._(
