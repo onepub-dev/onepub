@@ -36,3 +36,64 @@ jobs:
           test/src/util/login_persistence_test.dart test/src/util/login_file_transaction_test.dart
           test/src/util/login_preferences_test.dart test/src/util/send_command_test.dart
           test/src/tool/system_test_inventory_test.dart --reporter expanded
+
+  # A temporary comparative check: the same legacy assertions on the exact
+  # pre-curation base and this PR, on one Windows runner and locked SDK/deps.
+  # A failed baseline remains a failed check; this is not a release waiver.
+  windows-legacy-baseline-comparison:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8c172ef103899b15fdf02623af7007d690110ccc
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.5'
+      - name: Verify identical dependency and legacy test inputs
+        shell: pwsh
+        run: |
+          $files = @(
+            'pubspec.yaml',
+            'pubspec.lock',
+            'test/src/api/login_commands_test.dart',
+            'test/src/api/doctor_quota_test.dart',
+            'test/src/api/import_audit_test.dart',
+            'test/src/onepub_settings_test.dart'
+          )
+          foreach ($file in $files) {
+            $base = (Get-FileHash "baseline/$file" -Algorithm SHA256).Hash
+            $candidate = (Get-FileHash "candidate/$file" -Algorithm SHA256).Hash
+            if ($base -ne $candidate) { throw "Inputs differ: $file" }
+            Write-Host "$file SHA256=$base"
+          }
+      - name: Run same legacy assertions on both revisions
+        shell: pwsh
+        run: |
+          $testFiles = @(
+            'test/src/api/login_commands_test.dart',
+            'test/src/api/doctor_quota_test.dart',
+            'test/src/api/import_audit_test.dart',
+            'test/src/onepub_settings_test.dart'
+          )
+          $failed = $false
+          foreach ($checkout in @('baseline', 'candidate')) {
+            Push-Location $checkout
+            try {
+              Write-Host "Comparative revision: $checkout"
+              git rev-parse HEAD
+              dart pub get --enforce-lockfile
+              if ($LASTEXITCODE -ne 0) { throw "Locked dependency resolution failed for $checkout" }
+              dart test @testFiles --reporter expanded
+              $code = $LASTEXITCODE
+              Write-Host "$checkout test exit: $code"
+              if ($code -ne 0) { $failed = $true }
+            } finally {
+              Pop-Location
+            }
+          }
+          if ($failed) { exit 1 }
