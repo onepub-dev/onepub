@@ -40,7 +40,7 @@ jobs:
 
   # A temporary comparative check: the same legacy assertions on the exact
   # pre-curation base and this PR, on one Windows runner and locked SDK/deps.
-  # A failed baseline remains a failed check; this is not a release waiver.
+  # Historical baseline is diagnostic; the candidate's assertions are mandatory.
   windows-legacy-baseline-comparison:
     runs-on: windows-latest
     steps:
@@ -58,8 +58,20 @@ jobs:
       - name: Verify identical dependency and legacy test inputs
         shell: pwsh
         run: |
+          $versionPattern = '(?m)^version: [0-9]+\.[0-9]+\.[0-9]+(?=\r?$)'
+          $basePubspec = Get-Content baseline/pubspec.yaml -Raw
+          $candidatePubspec = Get-Content candidate/pubspec.yaml -Raw
+          if ([regex]::Matches($basePubspec, $versionPattern).Count -ne 1 -or
+              [regex]::Matches($candidatePubspec, $versionPattern).Count -ne 1) {
+            throw 'Expected exactly one plain top-level release version'
+          }
+          $basePubspec = $basePubspec -creplace $versionPattern, 'version: <release>'
+          $candidatePubspec = $candidatePubspec -creplace $versionPattern, 'version: <release>'
+          if ($basePubspec -cne $candidatePubspec) {
+            throw 'Pubspec fields differ outside the top-level release version'
+          }
+          Write-Host 'All pubspec fields except the release version are identical'
           $files = @(
-            'pubspec.yaml',
             'pubspec.lock',
             'test/src/api/login_commands_test.dart',
             'test/src/api/doctor_quota_test.dart',

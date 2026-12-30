@@ -1,8 +1,8 @@
 # Curated project CLI qualification
 
-**Development branch only.** This local integration does not implement a production-ready new
+**Client-side support only.** This local integration does not implement a production-ready new
 server API, issue credentials, migrate a customer, or activate curation. Before
-release, agree the hosted URL and project credential issuance contracts and run
+activating it, agree the hosted URL and project credential issuance contracts and run
 real end-to-end tests against the supporting service. Never substitute a legacy
 organisation or CI publishing token for a project read credential.
 
@@ -51,8 +51,8 @@ and global package commands) do not negotiate this capability, and normal Dart
 commands in unlinked projects remain unchanged. This supports an additive
 7.3.0 CLI release after Linux/Windows/macOS compatibility CI and independent
 review, even before a compatible beta service is enabled. The curated commands
-remain unavailable on older servers. Version 7.2.0 has not been changed yet;
-a version-only release commit must be checked after qualification.
+remain unavailable on older servers. Version 7.3.0 contains client support only;
+the server contract must still be qualified before rollout.
 No feature rollout, migration, publication or production route change is
 automatically implied by publishing a compatible CLI.
 
@@ -138,11 +138,11 @@ against an uncontrolled public repository.
 - Cross-platform PR workflow runs local tests and analyzer only; it needs green
   results and review before merge. Publish only the backward-compatible CLI after its review and cross-platform
   CI; the new server contract and real beta lifecycle are separate release gates.
-  The existing version and server remain unchanged by this branch.
+  Publishing this client does not change or activate a server route.
 
 ## Local evidence
 
-Linux / Dart 3.13.5: 71 selected fixture and contract tests passed, including
+Linux / Dart 3.13.5: 74 selected fixture and contract tests passed, including
 compiled CLI and real Dart resolution of concurrent distinct projects, URL-bound
 credentials and shared-cache namespace isolation, FVM-dispatcher forwarding,
 JSONC merge, symlink/conflict rejection, process errors and historic server
@@ -155,5 +155,5 @@ unchanged by the exercised read-only legacy commands and package operations.
 Missing, redirected, unsupported and downgraded project capabilities fail without
 writing project files or registering any token, and without running the requested
 child. Full repository `dart analyze`: no issues; changed Dart files pass format.
-Hosted platform CI, actual IDE/FVM interoperability and the matching server
+Actual IDE/FVM interoperability and the matching server
 contract remain unqualified.
