@@ -22,6 +22,8 @@ void main() {
   late HttpServer server;
   late Map<String, String> environment;
   late String url;
+  late String capability;
+  late int capabilityRequests;
   late List<({String project, String admission, String path})> requests;
 
   setUpAll(() async {
@@ -109,15 +111,48 @@ Future<void> main(List<String> args) async {
     a = _newProject(temp, 'a');
     b = _newProject(temp, 'b');
     requests = [];
+    capability = 'v1';
+    capabilityRequests = 0;
     server.listen((request) async {
       final parts = request.uri.pathSegments;
-      final project =
-          parts.length >= 3 && parts.first == 'p' && parts[1] == 'org'
-              ? parts[2]
+      if (request.uri.path == '/api/status') {
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode({
+          'body': {'message': 'Status normal', 'version': '7.2.0'}
+        }));
+        await request.response.close();
+        return;
+      }
+      final project = parts.length >= 3 &&
+              parts.first == 'p' &&
+              parts[1] == 'org'
+          ? parts[2]
+          : parts.length >= 2 && parts.first == 'api' && parts[1] == 'legacy'
+              ? 'legacy'
               : 'invalid';
+      if (request.method == 'HEAD') {
+        capabilityRequests++;
+        expect(request.headers.value(HttpHeaders.authorizationHeader), isNull);
+        expect(request.headers.value(HttpHeaders.cookieHeader), isNull);
+        final response = request.response;
+        if (capability == 'redirect') {
+          response.statusCode = HttpStatus.temporaryRedirect;
+          response.headers.set(HttpHeaders.locationHeader, '$url/p/org/b/');
+        } else if (capability == 'missing') {
+          response.statusCode = HttpStatus.notFound;
+        } else {
+          response.statusCode = HttpStatus.noContent;
+          if (capability != 'absent') {
+            response.headers.set('OnePub-Project-Protocol', capability);
+          }
+        }
+        await response.close();
+        return;
+      }
       final expected = switch (project) {
         'a' => 'Bearer synthetic-project-a-token',
         'b' => 'Bearer synthetic-project-b-token',
+        'legacy' => 'Bearer synthetic-legacy-secret',
         _ => '',
       };
       final authorised = expected.isNotEmpty &&
@@ -132,10 +167,13 @@ Future<void> main(List<String> args) async {
         response.statusCode = HttpStatus.unauthorized;
       } else {
         final metadata = request.uri.path.contains('/api/packages/');
-        final name = metadata ? parts[5] : parts.last.split('-').first;
+        final name = metadata
+            ? parts[parts.indexOf('packages') + 1]
+            : parts.last.split('-').first;
         final version = name == 'same_version_fixture' || project == 'a'
             ? '1.0.0'
             : '2.0.0';
+        final prefix = project == 'legacy' ? 'api/legacy' : 'p/org/$project';
         final package = {
           'version': version,
           'pubspec': {
@@ -143,7 +181,7 @@ Future<void> main(List<String> args) async {
             'version': version,
             'environment': {'sdk': '>=3.5.0 <4.0.0'},
           },
-          'archive_url': '$url/p/org/$project/archives/$name-$version.tar.gz',
+          'archive_url': '$url/$prefix/archives/$name-$version.tar.gz',
         };
         if (request.uri.path.endsWith('/advisories')) {
           response.headers.contentType = ContentType.json;
@@ -248,6 +286,124 @@ Future<void> main(List<String> args) async {
     final malformed = await cli(a, ['project', 'missing-subcommand']);
     expect(malformed.exitCode, isNot(0));
     expect(requests, isEmpty);
+  });
+
+  test('unchanged legacy CLI commands do not negotiate project capability',
+      () async {
+    capability = 'absent';
+    final legacy = Directory(p.join(temp.path, 'ordinary'))..createSync();
+    final pubspec = File(p.join(legacy.path, 'pubspec.yaml'))
+      ..writeAsStringSync('''
+name: ordinary
+version: 0.0.1
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+''');
+    final settings = File(p.join(environment['ONEPUB_PATH']!, 'onepub.yaml'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('''
+version: 1
+onepubUrl: $url
+organisationId: legacy
+organisationName: Ordinary
+operatorEmail: sample@example.test
+''');
+    final tokens =
+        File(p.join(environment['_PUB_TEST_CONFIG_DIR']!, 'pub-tokens.json'))
+          ..writeAsStringSync(jsonEncode({
+            'version': 1,
+            'hosted': [
+              {'url': '$url/api/legacy/', 'token': 'synthetic-legacy-secret'},
+              {'url': '$url/legacy/', 'env': 'LEGACY_TOKEN'}
+            ]
+          }));
+    final before = settings.readAsStringSync();
+    final preTokens = tokens.readAsStringSync();
+    final origPubspec = pubspec.readAsStringSync();
+    final exported = File(p.join(temp.path, 'export.yaml'));
+    Future<ProcessResult> legacyCli(List<String> arguments) =>
+        Process.run(executable.path, arguments,
+            workingDirectory: legacy.path, environment: environment);
+    for (final args in [
+      ['--help'],
+      ['login', '--help'],
+      ['login', 'trusted', '--help'],
+      ['doctor', '--help'],
+      ['export', '--help'],
+      ['import', '--help'],
+      ['logout', '--help'],
+      ['pub', '--help'],
+      ['pub', 'add', '--help'],
+      ['pub', 'private', '--help'],
+      ['pub', 'global', 'activate', '--help'],
+      ['pub', 'global', 'deactivate', '--help'],
+      ['export', '--file', exported.path],
+    ]) {
+      final result = await legacyCli(args);
+      expect(result.exitCode, 0, reason: 'Legacy command: $args');
+      expect(result.stderr.toString(), isNot(contains('curation protocol')));
+    }
+    expect(exported.readAsStringSync(), contains('synthetic-legacy-secret'));
+    expect(pubspec.readAsStringSync(), origPubspec);
+    expect(requests, isEmpty);
+    expect(capabilityRequests, 0);
+    expect(settings.readAsStringSync(), before);
+    expect(tokens.readAsStringSync(), preTokens);
+    final private = await legacyCli(['pub', 'private']);
+    expect(private.exitCode, 0, reason: private.stderr.toString());
+    expect(pubspec.readAsStringSync(), contains('$url/api/legacy/'));
+    final added = await legacyCli(['pub', 'add', 'curated_fixture']);
+    expect(added.exitCode, 0, reason: added.stderr.toString());
+    expect(pubspec.readAsStringSync(), contains('$url/api/legacy/'));
+    expect(capabilityRequests, 0);
+    expect(requests.where((r) => r.project == 'legacy' && r.admission == 'ok'),
+        isNotEmpty);
+    expect(settings.readAsStringSync(), before);
+    expect(tokens.readAsStringSync(), preTokens);
+    expect(Directory(p.join(legacy.path, '.vscode')).existsSync(), isFalse);
+    expect(
+        File(p.join(legacy.path, 'onepub.project.json')).existsSync(), isFalse);
+    expect(environment['PUB_HOSTED_URL'], '$url/not-a-project/');
+  });
+
+  test('unsupported old or downgraded server fails closed without writes',
+      () async {
+    final hosted = '$url/p/org/a/';
+    final link = ['project', 'link', 'a', '--hosted-url', hosted];
+    for (final version in ['absent', 'v2', 'missing', 'redirect']) {
+      capability = version;
+      final result = await cli(a, link);
+      expect(result.exitCode, isNot(0));
+      expect(File(p.join(a.path, 'onepub.project.json')).existsSync(), isFalse);
+    }
+    expect(capabilityRequests, 4);
+    expect(requests, isEmpty);
+    capability = 'v1';
+    await configure(a, 'a');
+    final tokens =
+        File(p.join(environment['_PUB_TEST_CONFIG_DIR']!, 'pub-tokens.json'));
+    final before = tokens.readAsStringSync();
+    capability = 'absent';
+    final denied = await cli(a, [
+      'project',
+      'token',
+      '--hosted-url',
+      hosted,
+      '--env-var',
+      'PROJECT_TOKEN_B'
+    ]);
+    expect(denied.exitCode, isNot(0));
+    expect(tokens.readAsStringSync(), before);
+    expect((await cli(a, ['project', 'vscode'])).exitCode, isNot(0));
+    expect(
+        File(p.join(a.path, '.vscode', 'settings.json')).existsSync(), isFalse);
+    expect(
+        (await cli(a, ['run', '--', 'dart', 'pub', 'get'])).exitCode, isNot(0));
+    expect(File(p.join(a.path, 'pubspec.lock')).existsSync(), isFalse);
+    expect(requests, isEmpty);
+    final checked = capabilityRequests;
+    expect((await cli(a, ['project', 'status'])).exitCode, 0);
+    expect(capabilityRequests, checked);
   });
 
   test('child arguments and failure status are propagated, not shell expanded',

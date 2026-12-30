@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 
 import '../exceptions.dart';
+import '../project/project_capability.dart';
 import '../project/project_context.dart';
 import 'project.dart';
 
@@ -31,6 +32,7 @@ class RunCommand extends Command<int> {
     final project = ProjectContext.load(Directory.current,
         dev: globalResults?.flag('dev') ?? false);
     await project.requireCredential();
+    await requireProjectCapability(project.hostedUrl);
     await runProjectProcess(arguments.first, arguments.skip(1).toList(),
         environment: {'PUB_HOSTED_URL': project.hostedUrl.toString()});
     return 0;

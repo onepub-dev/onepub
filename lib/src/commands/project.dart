@@ -5,6 +5,7 @@ import 'package:dcli_core/dcli_core.dart' as core;
 import 'package:path/path.dart' as p;
 
 import '../exceptions.dart';
+import '../project/project_capability.dart';
 import '../project/project_context.dart';
 import '../project/vscode_settings.dart';
 
@@ -54,12 +55,15 @@ class ProjectLinkCommand extends _ProjectSubcommand {
       'This only creates a non-secret local configuration file.';
 
   @override
-  int run() {
+  Future<int> run() async {
     final arguments = argResults!.rest;
     final url = argResults!.option('hosted-url');
     if (arguments.length != 1 || url == null) {
       throw ExitException(exitCode: 1, message: invocation);
     }
+    final hosted =
+        ProjectContext.checkHostedUrl(url, arguments.single, dev: dev);
+    await requireProjectCapability(hosted);
     final project = ProjectContext.link(Directory.current,
         projectId: arguments.single, hostedUrl: url, dev: dev);
     print('Linked project ${project.projectId} (${project.hostedUrl}).');
@@ -131,6 +135,7 @@ class ProjectTokenCommand extends _ProjectSubcommand {
           exitCode: 1,
           message: 'Supply a nonempty project token environment variable.');
     }
+    await requireProjectCapability(project.hostedUrl);
     await project.exactCredential(); // refuses overlapping token prefixes
     final viaFvm = argResults!.flag('fvm');
     final command = viaFvm ? 'fvm' : 'dart';
@@ -163,6 +168,7 @@ class ProjectVsCodeCommand extends _ProjectSubcommand {
     noArguments();
     final project = context();
     await project.requireCredential();
+    await requireProjectCapability(project.hostedUrl);
     configureVsCode(project);
     print('Configured dart.env.PUB_HOSTED_URL in .vscode/settings.json.');
     print('Open this package as a single folder and reload VS Code. '

@@ -1,6 +1,6 @@
 # Curated project CLI qualification
 
-**Development branch only.** This local integration does not negotiate a new
+**Development branch only.** This local integration does not implement a production-ready new
 server API, issue credentials, migrate a customer, or activate curation. Before
 release, agree the hosted URL and project credential issuance contracts and run
 real end-to-end tests against the supporting service. Never substitute a legacy
@@ -29,6 +29,32 @@ stable project ID and use a trusted OnePub HTTPS hostname. Explicit local
 loopback fixtures require `onepub --dev`. No route or ID is fabricated by the
 CLI. A nested package with its own pubspec must have its own link; there is no
 implicit parent-project inheritance.
+
+## Compatibility and rollout
+
+The proposed beta contract requires a credential-free HEAD request to the exact
+validated hosted root to return HTTP 200 or 204 and precisely
+`OnePub-Project-Protocol: v1`. The server must mark this response
+`Cache-Control: no-store`. The CLI does not follow redirects, sends no token,
+uses normal TLS verification and probes afresh before each link, token setup,
+IDE setup or scoped run. The probe uses a direct connection and fails closed if
+unavailable. The marker signals protocol compatibility only; it does not grant
+access or establish entitlement. The server must validate all package requests.
+A missing, malformed or unsupported marker or a failed connection leaves local
+configuration unchanged and never falls back to an unfiltered registry.
+`project status` is local only. Once an IDE is configured, it communicates
+directly with the server, which must continue enforcing policy even after a
+server downgrade or migration; the CLI cannot interpose on IDE requests.
+
+Existing commands (login, logout, import, export, doctor, pub add, pub private
+and global package commands) do not negotiate this capability, and normal Dart
+commands in unlinked projects remain unchanged. This supports an additive
+7.3.0 CLI release after Linux/Windows/macOS compatibility CI and independent
+review, even before a compatible beta service is enabled. The curated commands
+remain unavailable on older servers. Version 7.2.0 has not been changed yet;
+a version-only release commit must be checked after qualification.
+No feature rollout, migration, publication or production route change is
+automatically implied by publishing a compatible CLI.
 
 `token` delegates to Dart's existing `pub token add`, with exact URL confirmation.
 The user enters a separately issued project token into Dart's prompt. In a
@@ -97,8 +123,7 @@ against an uncontrolled public repository.
 ## Remaining release qualification
 
 - Complete the actual server-side stable URL, authorisation, curation and
-  human/CI project-credential issuance/renewal/revocation contract. No endpoint
-  is invented on this branch. Build and metadata-only proposal contexts remain
+  human/CI project-credential issuance/renewal/revocation contract. The proposed HEAD protocol is fixture-only until the server contract is agreed. Build and metadata-only proposal contexts remain
   separate; proposal commands (including an isolated temporary cache and
   solver-to-request graph) need the real proposal API and are not yet included.
 - Run old CLI vs new service, new CLI vs old service and new CLI vs new service;
@@ -111,17 +136,24 @@ against an uncontrolled public repository.
   use real Dart and real compiled OnePub CLI plus a disposable FVM dispatcher
   stand-in (not a real Flutter or FVM installation).
 - Cross-platform PR workflow runs local tests and analyzer only; it needs green
-  results and review before merge. Publish the CLI only after real compatible
-  contract qualification, on approval; the existing version and server remain
-  unchanged by this branch.
+  results and review before merge. Publish only the backward-compatible CLI after its review and cross-platform
+  CI; the new server contract and real beta lifecycle are separate release gates.
+  The existing version and server remain unchanged by this branch.
 
 ## Local evidence
 
-Linux / Dart 3.13.5, compiled OnePub CLI and disposable real-Dart repository
-fixtures: 26 selected tests passed, including two concurrent projects with
-separate exact credentials and same-cache namespace isolation, FVM-dispatcher
-forwarding, inherited ordinary credential preservation, JSONC merges and
-symlink/conflict rejection, process errors, and legacy loopback login/routing
-regressions. Full repository `dart analyze`: no issues. Changed Dart files pass
-format checking. Hosted platform CI, actual IDE/FVM interoperability and the
-matching server contract are not yet qualified.
+Linux / Dart 3.13.5: 71 selected fixture and contract tests passed, including
+compiled CLI and real Dart resolution of concurrent distinct projects, URL-bound
+credentials and shared-cache namespace isolation, FVM-dispatcher forwarding,
+JSONC merge, symlink/conflict rejection, process errors and historic server
+login/SSO/logout, import audit, doctor quota, token persistence and API contract
+checks. The compiled CLI also passed an additional targeted rerun (5/5) with
+the ordinary-project help/export/private/add workflow using only a disposable
+local legacy server. The old CLI commands make no project capability probes or
+project/IDE configuration changes; signed-in settings and credential bytes remain
+unchanged by the exercised read-only legacy commands and package operations.
+Missing, redirected, unsupported and downgraded project capabilities fail without
+writing project files or registering any token, and without running the requested
+child. Full repository `dart analyze`: no issues; changed Dart files pass format.
+Hosted platform CI, actual IDE/FVM interoperability and the matching server
+contract remain unqualified.
